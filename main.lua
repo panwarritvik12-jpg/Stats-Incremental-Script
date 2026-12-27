@@ -1,5 +1,21 @@
--- Stats Incremental helper UI
--- Keep this file hosted at a stable raw URL and use the small loader to run it.
+--[[
+    Stats Incremental | Extras
+    ==========================
+    Main hosted script. The loader only downloads and runs this file.
+
+    Layout:
+      1. Services, lifecycle and Rayfield window
+      2. Shared UI, teleport and worker helpers
+      3. Shared game modules and upgrade helpers
+      4. World 1
+      5. World 2
+      6. World 3
+      7. World 4
+      8. Christmas Event
+      9. Extras
+]]
+
+--// 1. Services, lifecycle and window
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -43,6 +59,8 @@ local world3 = Window:CreateTab("World 3", 4483362458)
 local world4 = Window:CreateTab("World 4", 4483362458)
 local event = Window:CreateTab("Event", 4483362458)
 local extra = Window:CreateTab("Extras", 4483362458)
+
+--// 2. Shared UI and teleport helpers
 
 local function notify(title, message)
     Rayfield:Notify({Title = title, Content = message, Duration = 3})
@@ -104,6 +122,8 @@ addRune(event, "Candy", "XMAS")
 addRune(event, "Snow", "XMAS")
 addWorld(event, "Christmas world", "XMAS", "CandyRune")
 
+--// 3. Worker/toggle framework
+
 local function setToggle(flag, value)
     local previous = states[flag]
     local workerInfo = workers[flag]
@@ -144,6 +164,8 @@ local function makeToggle(tab, label, flag, worker, interval, stop, currentValue
     end})
 end
 
+--// 4. Shared game modules and upgrade helpers
+
 local UpgradeConfig = require(RS:WaitForChild("UpgradeConfig"))
 local UpgradeInput = require(RS:WaitForChild("UpgradePurchaseInput"))
 local CurrencyConfig = require(RS:WaitForChild("CurrencyConfig"))
@@ -163,6 +185,17 @@ local function tryBuySet(setName)
     if set and set.Order then buySet(setName) end
 end
 
+local function buyFirstAvailableSet(names)
+    for _, setName in ipairs(names) do
+        local set = UpgradeConfig.UpgradeSets and UpgradeConfig.UpgradeSets[setName]
+        if set and set.Order then
+            buySet(setName)
+            return true
+        end
+    end
+    return false
+end
+
 local function remoteAny(names)
     for _, name in ipairs(names) do
         local remote = RS:FindFirstChild(name)
@@ -170,7 +203,7 @@ local function remoteAny(names)
     end
 end
 
--- World 1
+--// 5. World 1
 world1:CreateSection("World 1 auto farm")
 makeToggle(world1, "Auto upgrade Cash board", "SN_CashBoard", function() buySet("Cash") end, 1)
 makeToggle(world1, "Auto Cash tiers", "SN_CashTier", function()
@@ -273,7 +306,7 @@ world1:CreateToggle({Name = "Auto farm all World 1 boards", CurrentValue = false
     end
 end})
 
--- World 2
+--// 6. World 2
 world2:CreateSection("World 2 boards")
 for _, data in ipairs({
     {"Auto upgrade Wood board", "SN_WoodUpgrades", "Wood"},
@@ -302,7 +335,7 @@ makeToggle(world2, "Auto buy affordable Rings", "SN_RingBuy", function()
     end
 end, 1)
 
--- World 3
+--// 7. World 3
 world3:CreateSection("World 3 boards")
 for _, data in ipairs({
     {"Auto upgrade Sphere board", "SN_SphereUpgrades", "Sphere"},
@@ -347,7 +380,7 @@ makeToggle(world3, "Auto Multiverse", "SN_Multiverse", function()
     if remote then remote:FireServer() end
 end, 3)
 
--- World 4
+--// 8. World 4
 world4:CreateSection("World 4")
 makeToggle(world4, "Auto daily chest", "SN_Chest", function()
     local chest = workspace:FindFirstChild("WORLD4") and workspace.WORLD4:FindFirstChild("DailyChest")
@@ -357,7 +390,7 @@ makeToggle(world4, "Auto daily chest", "SN_Chest", function()
     end
 end, 60)
 
--- Christmas event
+--// 9. Christmas Event
 event:CreateSection("Christmas boards")
 for _, data in ipairs({
     {"Auto Gingerbread upgrades", "SN_GingerbreadUpgrades", "Gingerbread"},
@@ -365,7 +398,13 @@ for _, data in ipairs({
     {"Auto Snow upgrades", "SN_SnowUpgrades", "Snow"},
     {"Auto Candy Cane upgrades", "SN_CandyUpgrades", "Candy"},
 }) do
-    makeToggle(event, data[1], data[2], function() tryBuySet(data[3]) end, 1)
+    makeToggle(event, data[1], data[2], function()
+        if data[3] == "Snow" then
+            buyFirstAvailableSet({"Snow", "Snowman", "Snowmans"})
+        else
+            tryBuySet(data[3])
+        end
+    end, 1)
 end
 
 local StockingConfig = RS:FindFirstChild("StockingConfig") and require(RS.StockingConfig)
@@ -394,20 +433,21 @@ makeToggle(event, "Auto Xmas prestige", "SN_XmasPrestige", function()
     end
 end, 3)
 
--- Snowman targeting uses the game's client state event. It does not fabricate a server remote.
+-- Snowman targeting uses the game's client state event.
+-- No undocumented server attack remote is fabricated here.
 event:CreateSection("Snowman combat")
 local snowmanHp = {}
 local snowmanEvent = RS:FindFirstChild("SnowmanPersonalEvent")
 if snowmanEvent and snowmanEvent:IsA("RemoteEvent") then
     table.insert(connections, snowmanEvent.OnClientEvent:Connect(function(kind, id, hp)
-        if (kind == "state" or kind == "hit") and type(id) == "string" and type(hp) == "number" then
-            snowmanHp[id] = hp
+        if (kind == "state" or kind == "hit") and id ~= nil and type(hp) == "number" then
+            snowmanHp[tostring(id)] = hp
         end
     end))
 end
 
 local function readSnowmanHp(model)
-    local cached = snowmanHp[model.Name]
+    local cached = snowmanHp[model.Name] or snowmanHp[tostring(model:GetAttribute("SnowmanId"))]
     if type(cached) == "number" then return cached end
     local gui = model:FindFirstChild("HPBar")
     local frame = gui and gui:FindFirstChild("HPBar")
@@ -460,13 +500,26 @@ local function normalClick()
     end
 end
 
+local warnedSnowmanDamage = false
 makeToggle(event, "Auto attack lowest-HP Snowman", "SN_SnowmanAttack", function()
     local damage = snowmanDamage()
     local target, hp = lowestSnowman()
-    if not (damage and damage > 0 and target and hp) then return end
+    if not (target and hp) then return end
+    if not (damage and damage > 0) then
+        if not warnedSnowmanDamage then
+            warnedSnowmanDamage = true
+            notify("Snowman attack", "Snowman damage could not be read; attack stopped")
+        end
+        return
+    end
     tp(target:GetPivot().Position)
     task.wait(0.12)
-    normalClick()
+    local hits = math.clamp(math.ceil(hp / damage), 1, 25)
+    for _ = 1, hits do
+        if not alive() or not states.SN_SnowmanAttack then return end
+        normalClick()
+        task.wait(0.08)
+    end
 end, 0.35)
 
 event:CreateButton({Name = "TP to Christmas Furnace", Callback = function()
@@ -539,7 +592,7 @@ makeToggle(event, "Auto submit baubles to tree", "SN_TreeRoll", function()
     if remote and remote:IsA("RemoteFunction") then remote:InvokeServer() end
 end, 5)
 
--- Generic event helpers retained from the reference script.
+-- Event collection and delivery helpers
 local candyEvent = RS:FindFirstChild("CandyPersonalEvent")
 local stormPos, baublePos
 if candyEvent and candyEvent:IsA("RemoteEvent") then
@@ -577,7 +630,7 @@ makeToggle(event, "Auto collect baubles", "SN_Baubles", function()
     if baublePos then tp(baublePos); baublePos = nil end
 end, 0.4)
 
--- Extras
+--// 10. Extras
 makeToggle(extra, "Auto join community reward", "SN_Community", function()
     local remote = RS:FindFirstChild("JoinCommunityAction")
     if remote then remote:FireServer("check"); task.wait(2); if alive() then remote:FireServer("claim") end end
